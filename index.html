@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cubit Jelly</title>
+<meta name="claude:search" content="Aplikasi untuk mengubah gambar menjadi jelly yang bisa dicubit. Unggah gambar, lukis area kenyal dengan kuas, lalu tekan Mainkan. Mirip pembuat pipi mochi.">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#e6f6f1;--card:#fff;--ink:#17332f;--acc:#d92f6b;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#112522;--card:#1d3a35;--ink:#e6f6f1;--acc:#ff6f9f;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#112522;--card:#1d3a35;--ink:#e6f6f1;--acc:#ff6f9f;color-scheme:dark}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px Fredoka,system-ui,sans-serif;display:flex;flex-direction:column;gap:8px;padding:10px;user-select:none;-webkit-user-select:none}
+h1{font-size:22px;margin:0;color:var(--acc)}
+#stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;position:relative}
+canvas{max-width:100%;max-height:100%;touch-action:none;border-radius:14px}
+.bar{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center}
+button,.btn{font:600 15px Fredoka,system-ui,sans-serif;border:0;border-radius:99px;padding:10px 14px;background:var(--card);color:var(--ink);cursor:pointer}
+.on,.main{background:var(--acc);color:var(--card)}
+label.r{display:flex;align-items:center;gap:8px;width:100%;max-width:420px;margin:auto}
+input[type=range]{flex:1;accent-color:var(--acc)}
+[hidden]{display:none!important}
+header{display:flex;justify-content:space-between;align-items:center}
+#empty{text-align:center;display:flex;flex-direction:column;gap:12px;align-items:center;width:100%;max-width:420px;max-height:100%;overflow:auto}
+#empty p{margin:0}
+.blob{flex:none;width:150px;height:130px;margin-top:8px;border-radius:50% 50% 45% 45%/60% 60% 40% 40%;background:var(--acc);position:relative;animation:wob 2.4s ease-in-out infinite;transform-origin:bottom}
+.blob:before,.blob:after{content:'';position:absolute;top:55px;left:42px;width:14px;height:20px;border-radius:50%;background:var(--card)}
+.blob:after{left:94px}
+@keyframes wob{50%{transform:scale(1.12,.88)}}
+@media(prefers-reduced-motion:reduce){.blob{animation:none}}
+ol{background:var(--card);border-radius:20px;margin:0;padding:12px 12px 12px 34px;text-align:left;width:100%}
+.big{font-size:18px;width:100%}
+</style></head><body>
+<header><h1>Cubit Jelly</h1><button id="home">Beranda</button></header>
+<div id="stage">
+<div id="empty"><div class="blob"></div><p>Ubah gambar apa saja jadi kenyal.</p>
+<ol><li>Pilih dan potong gambar</li><li>Lukis bagian yang mau kenyal</li><li>Tekan Mainkan, lalu cubit</li></ol>
+<button id="resume" class="big" hidden>Lanjutkan gambar terakhir</button>
+<label class="btn main big">Unggah dari galeri<input type="file" accept="image/*" class="file" hidden></label>
+<p>Atau coba contoh:</p><div class="bar"><button data-d="0">Mochi</button><button data-d="1">Kucing</button><button data-d="2">Slime</button></div></div>
+<canvas id="edit" hidden></canvas><canvas id="play" hidden></canvas>
+</div>
+<div id="tools" hidden>
+<div class="bar"><button id="brush" class="on">Kuas</button><button id="erase">Penghapus</button><button id="undo">Urungkan</button><button id="all">Isi semua</button><button id="inv">Balik area</button><button id="recrop">Potong</button><button id="clear">Hapus semua</button></div>
+<label class="r">Ukuran kuas<input id="size" type="range" min="2" max="25" value="9"></label>
+<label class="r">Tampilan area<input id="alpha" type="range" min="0" max="90" value="50"></label>
+<div class="bar"><label class="btn">Ganti gambar<input type="file" accept="image/*" class="file" hidden></label><button id="go" class="main">Mainkan</button></div>
+</div>
+<div id="cropbar" hidden>
+<p style="text-align:center;margin:4px">Geser kotak atau tarik sudutnya.</p>
+<div class="bar"><button id="free" class="on">Bebas</button><button id="sq">Persegi</button><button id="rot">Putar</button><button id="flip">Cerminkan</button><button id="use" class="main">Pakai potongan</button></div>
+</div>
+<div id="ctrl" hidden>
+<div class="bar"><button data-s="2">Padat</button><button data-s="4">Kenyal</button><button data-s="8">Jelly</button><button id="snd">Suara: mati</button><button id="vib">Getar: mati</button><button id="auto">Goyang otomatis</button></div>
+<label class="r">Kekenyalan<input id="soft" type="range" min="1" max="10" value="4"></label>
+<label class="r">Lebar cubitan<input id="rad" type="range" min="5" max="40" value="18"></label>
+<label class="r">Panjang cubitan<input id="len" type="range" min="5" max="45" value="18"></label>
+<div class="bar"><button id="back">Edit area</button><button id="shake" class="main">Goyang</button></div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const edit=$('edit'),ex=edit.getContext('2d'),play=$('play');
+const mask=document.createElement('canvas'),mx=mask.getContext('2d');
+const src=document.createElement('canvas'),sx=src.getContext('2d');
+const tint=document.createElement('canvas'),tx=tint.getContext('2d');
+let tool='brush',hist=[],last=null,cursor=null,raf=0;
+
+function load(img){
+  const k=Math.min(1,1200/Math.max(img.width,img.height));
+  const w=Math.max(1,Math.round(img.width*k)),h=Math.max(1,Math.round(img.height*k));
+  orig.width=w;orig.height=h;orig.getContext('2d').drawImage(img,0,0,w,h);
+  startCrop();
+}
+const orig=document.createElement('canvas');
+let crop=null,square=false,cdrag=null,auto=false,sound=false,ac=null,lastAuto=0;
+function startCrop(){
+  edit.width=orig.width;edit.height=orig.height;
+  crop={x:0,y:0,w:orig.width,h:orig.height};
+  if(square){const s=Math.min(crop.w,crop.h);crop={x:(crop.w-s)/2,y:(crop.h-s)/2,w:s,h:s}}
+  mode('crop');drawCrop();
+}
+function drawCrop(){
+  const W0=edit.width,H0=edit.height,{x,y,w,h}=crop,m=Math.max(W0,H0);
+  ex.clearRect(0,0,W0,H0);ex.drawImage(orig,0,0);
+  ex.fillStyle='rgba(0,0,0,.55)';
+  ex.fillRect(0,0,W0,y);ex.fillRect(0,y+h,W0,H0-y-h);ex.fillRect(0,y,x,h);ex.fillRect(x+w,y,W0-x-w,h);
+  ex.strokeStyle=ex.fillStyle='#fff';ex.lineWidth=m/200;ex.strokeRect(x,y,w,h);
+  for(const a of[x,x+w])for(const b of[y,y+h]){ex.beginPath();ex.arc(a,b,m/40,0,7);ex.fill()}
+}
+function applyCrop(){
+  const k=Math.min(1,1200/Math.max(crop.w,crop.h)),w=Math.max(1,Math.round(crop.w*k)),h=Math.max(1,Math.round(crop.h*k));
+  for(const c of[src,mask,tint,edit,play]){c.width=w;c.height=h}
+  sx.drawImage(orig,crop.x,crop.y,crop.w,crop.h,0,0,w,h);
+  hist=[];crop=null;src.dataset.ok=1;mode('edit');draw();
+}
+function cropDown(p){
+  const{x,y,w,h}=crop,t=Math.max(edit.width,edit.height)/10;
+  const l=Math.abs(p.x-x)<t,r=Math.abs(p.x-x-w)<t,u=Math.abs(p.y-y)<t,d=Math.abs(p.y-y-h)<t;
+  cdrag=(l||r)&&(u||d)?{ax:l?x+w:x,ay:u?y+h:y}:{ox:p.x-x,oy:p.y-y};
+}
+function cropMove(p){
+  const W0=edit.width,H0=edit.height,cl=(v,a,b)=>Math.max(a,Math.min(b,v));
+  if('ox'in cdrag){crop.x=cl(p.x-cdrag.ox,0,W0-crop.w);crop.y=cl(p.y-cdrag.oy,0,H0-crop.h)}
+  else{
+    const{ax,ay}=cdrag,nx=cl(p.x,0,W0),ny=cl(p.y,0,H0);
+    let w=Math.abs(nx-ax),h=Math.abs(ny-ay);
+    if(square)w=h=Math.min(w,h);
+    if(w>30&&h>30)crop={x:nx<ax?ax-w:ax,y:ny<ay?ay-h:ay,w,h};
+  }
+  drawCrop();
+}
+function turn(rot){
+  const c=document.createElement('canvas'),g=c.getContext('2d'),w=orig.width,h=orig.height;
+  c.width=rot?h:w;c.height=rot?w:h;
+  if(rot){g.translate(h,0);g.rotate(Math.PI/2)}else{g.translate(w,0);g.scale(-1,1)}
+  g.drawImage(orig,0,0);
+  orig.width=c.width;orig.height=c.height;orig.getContext('2d').drawImage(c,0,0);
+  startCrop();
+}
+function setSquare(v){square=v;$('sq').className=v?'on':'';$('free').className=v?'':'on';startCrop()}
+$('free').onclick=()=>setSquare(false);$('sq').onclick=()=>setSquare(true);
+$('rot').onclick=()=>turn(true);$('flip').onclick=()=>turn(false);
+$('use').onclick=applyCrop;$('recrop').onclick=startCrop;
+$('inv').onclick=()=>{snap();mx.globalCompositeOperation='xor';mx.fillStyle='#ff2d78';mx.fillRect(0,0,mask.width,mask.height);mx.globalCompositeOperation='source-over';draw()};
+document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>$('soft').value=b.dataset.s);
+$('snd').onclick=()=>{sound=!sound;$('snd').textContent='Suara: '+(sound?'nyala':'mati');if(sound){ac=ac||new AudioContext();ac.resume()}};
+$('auto').onclick=()=>{auto=!auto;$('auto').className=auto?'on':''};
+function boing(){
+  if(vib&&navigator.vibrate)navigator.vibrate(20);
+  if(!sound)return;
+  const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;
+  o.frequency.setValueAtTime(330,t);o.frequency.exponentialRampToValueAtTime(110,t+.25);
+  g.gain.setValueAtTime(.25,t);g.gain.exponentialRampToValueAtTime(.001,t+.3);
+  o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.3);
+}
+function mode(m){
+  cancelAnimationFrame(raf);
+  $('empty').hidden=m!=='home';$('home').hidden=m==='home';
+  $('resume').hidden=!src.dataset.ok;
+  edit.hidden=m!=='edit'&&m!=='crop';$('tools').hidden=m!=='edit';$('cropbar').hidden=m!=='crop';
+  play.hidden=$('ctrl').hidden=m!=='play';
+}
+document.querySelectorAll('.file').forEach(i=>i.onchange=()=>{
+  const f=i.files[0];if(!f)return;
+  const r=new FileReader();
+  r.onload=()=>{const im=new Image();im.onload=()=>load(im);
+    im.onerror=()=>{$('empty').querySelector('p').textContent='Gambar ini tidak bisa dibuka. Coba format JPG atau PNG.'};
+    im.src=r.result};
+  r.readAsDataURL(f);i.value='';
+});
+function demo(n){
+  const c=document.createElement('canvas');c.width=c.height=800;const g=c.getContext('2d');
+  const dot=(x,y,a,b,col)=>{g.fillStyle=col;g.beginPath();g.ellipse(x,y,a,b,0,0,7);g.fill()};
+  const body=['#ffd9c2','#f6b35b','#8ddc6e'][n];
+  dot(400,400,800,800,['#bfe8dc','#c9dcff','#3d2f5c'][n]);
+  if(n===1){g.fillStyle=body;g.beginPath();g.moveTo(130,400);g.lineTo(170,90);g.lineTo(390,200);g.lineTo(630,90);g.lineTo(670,400);g.fill()}
+  dot(400,430,300,280,body);
+  dot(230,490,75,50,'#ff9db5');dot(570,490,75,50,'#ff9db5');
+  dot(300,380,28,40,'#3a2a2a');dot(500,380,28,40,'#3a2a2a');dot(400,510,45,28,'#a8324f');
+  load(c);applyCrop();
+  mx.fillStyle='#ff2d78';mx.beginPath();mx.ellipse(400,430,300,280,0,0,7);mx.fill();
+  if(n===1){mx.fillRect(160,120,150,220);mx.fillRect(490,120,150,220)}
+  draw();
+}
+document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>demo(+b.dataset.d));
+$('home').onclick=()=>mode('home');
+$('resume').onclick=()=>{crop=null;edit.width=src.width;edit.height=src.height;mode('edit');draw()};
+let fading=[],vib=false;
+$('vib').onclick=()=>{vib=!vib;$('vib').textContent='Getar: '+(vib?'nyala':'mati')};
+
+function draw(){
+  const w=edit.width,h=edit.height;
+  ex.clearRect(0,0,w,h);ex.drawImage(src,0,0);
+  tx.clearRect(0,0,w,h);tx.drawImage(mask,0,0);
+  ex.globalAlpha=$('alpha').value/100;ex.drawImage(tint,0,0);ex.globalAlpha=1;
+  if(cursor){ex.beginPath();ex.arc(cursor.x,cursor.y,brushR(),0,7);ex.lineWidth=Math.max(w,h)/250;ex.strokeStyle='#fff';ex.stroke()}
+}
+const brushR=()=>Math.max(src.width,src.height)*$('size').value/200;
+const pos=(e,c)=>{const r=c.getBoundingClientRect();return{x:(e.clientX-r.left)*c.width/r.width,y:(e.clientY-r.top)*c.height/r.height}};
+function snap(){hist.push(mx.getImageData(0,0,mask.width,mask.height));if(hist.length>12)hist.shift()}
+function stroke(a,b){
+  mx.globalCompositeOperation=tool==='erase'?'destination-out':'source-over';
+  mx.strokeStyle='#ff2d78';mx.lineCap='round';mx.lineWidth=brushR()*2;
+  mx.beginPath();mx.moveTo(a.x,a.y);mx.lineTo(b.x+.01,b.y);mx.stroke();
+  mx.globalCompositeOperation='source-over';
+}
+let painter=null;
+edit.onpointerdown=e=>{if(painter!==null)return;painter=e.pointerId;edit.setPointerCapture(painter);if(crop){cropDown(pos(e,edit));return}snap();last=cursor=pos(e,edit);stroke(last,last);draw()};
+edit.onpointermove=e=>{if(e.pointerId!==painter)return;if(crop){cropMove(pos(e,edit));return}cursor=pos(e,edit);stroke(last,cursor);last=cursor;draw()};
+edit.onpointerup=edit.onpointercancel=e=>{if(e.pointerId!==painter)return;painter=cursor=null;if(!crop)draw()};
+function pick(t){tool=t;$('brush').className=t==='brush'?'on':'';$('erase').className=t==='erase'?'on':''}
+$('brush').onclick=()=>pick('brush');$('erase').onclick=()=>pick('erase');
+$('undo').onclick=()=>{if(hist.length){mx.putImageData(hist.pop(),0,0);draw()}};
+$('all').onclick=()=>{snap();mx.fillStyle='#ff2d78';mx.fillRect(0,0,mask.width,mask.height);draw()};
+$('clear').onclick=()=>{snap();mx.clearRect(0,0,mask.width,mask.height);draw()};
+$('alpha').oninput=draw;
+
+// ---- mode main: jaring titik + pegas, digambar dengan WebGL ----
+const gl=play.getContext('webgl');
+let cols,rows,N,base,P,D,V,W,count,grabs=new Map(),pb,prevT,acc;
+if(gl){
+  const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);return o};
+  const pr=gl.createProgram();
+  gl.attachShader(pr,sh(gl.VERTEX_SHADER,'attribute vec2 p,u;uniform vec2 s;varying vec2 v;void main(){v=u;gl_Position=vec4(p.x/s.x*2.-1.,1.-p.y/s.y*2.,0,1);}'));
+  gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,'precision mediump float;uniform sampler2D t;varying vec2 v;void main(){gl_FragColor=texture2D(t,v);}'));
+  gl.linkProgram(pr);gl.useProgram(pr);
+  var aP=gl.getAttribLocation(pr,'p'),aU=gl.getAttribLocation(pr,'u'),uS=gl.getUniformLocation(pr,'s');
+  pb=gl.createBuffer();var ub=gl.createBuffer(),ib=gl.createBuffer();
+  gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+  for(const[k,v]of[['WRAP_S','CLAMP_TO_EDGE'],['WRAP_T','CLAMP_TO_EDGE'],['MIN_FILTER','LINEAR'],['MAG_FILTER','LINEAR']])gl.texParameteri(gl.TEXTURE_2D,gl['TEXTURE_'+k],gl[v]);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
+}
+function build(){
+  const w=src.width,h=src.height,cell=Math.max(w,h)/80;
+  cols=Math.max(2,Math.round(w/cell));rows=Math.max(2,Math.round(h/cell));N=(cols+1)*(rows+1);
+  base=new Float32Array(N*2);D=new Float32Array(N*2);V=new Float32Array(N*2);W=new Float32Array(N);
+  const uv=new Float32Array(N*2),s=document.createElement('canvas');
+  s.width=cols+1;s.height=rows+1;const g=s.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(mask,0,0,s.width,s.height);
+  const a=g.getImageData(0,0,s.width,s.height).data;
+  for(let i=0;i<N;i++)W[i]=a[i*4+3]/255;
+  const edge=i=>{const x=i%(cols+1),y=i/(cols+1)|0;return !x||!y||x===cols||y===rows};
+  for(let n=0;n<3;n++){const o=W.slice();for(let i=0;i<N;i++)if(!edge(i))W[i]=(o[i]*4+o[i-1]+o[i+1]+o[i-cols-1]+o[i+cols+1])/8}
+  const idx=[];
+  for(let y=0;y<=rows;y++)for(let x=0;x<=cols;x++){
+    const i=y*(cols+1)+x;uv[2*i]=x/cols;uv[2*i+1]=y/rows;base[2*i]=x/cols*w;base[2*i+1]=y/rows*h;
+    if(edge(i))W[i]=0;
+    if(x<cols&&y<rows)idx.push(i,i+1,i+cols+1,i+1,i+cols+2,i+cols+1);
+  }
+  count=idx.length;P=base.slice();
+  gl.viewport(0,0,w,h);gl.uniform2f(uS,w,h);
+  gl.bindBuffer(gl.ARRAY_BUFFER,ub);gl.bufferData(gl.ARRAY_BUFFER,uv,gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(aU);gl.vertexAttribPointer(aU,2,gl.FLOAT,false,0,0);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(idx),gl.STATIC_DRAW);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src);
+  gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+}
+function step(dt){
+  const soft=+$('soft').value,k=800-soft*60,c=12-soft*.8,S=450,row=(cols+1)*2;
+  const R=Math.max(src.width,src.height)*$('rad').value/100;
+  const act=[...grabs.values(),...fading];
+  for(let i=0;i<N;i++){
+    if(!W[i])continue;
+    for(let j=2*i,e=j+2;j<e;j++){
+      let f=-k*D[j]-c*V[j]+S*(D[j-2]+D[j+2]+D[j-row]+D[j+row]-4*D[j])+4*(V[j-2]+V[j+2]+V[j-row]+V[j+row]-4*V[j]);
+      for(const g of act){
+        const dx=base[2*i]-g.x,dy=base[2*i+1]-g.y,q=(dx*dx+dy*dy)/(R*R);
+        if(q<1){const fall=(1-q)*(1-q);f+=2200*g.s*fall*((j&1?g.dy:g.dx)*W[i]-D[j])}
+      }
+      V[j]+=f*dt;
+    }
+  }
+  for(let j=0;j<N*2;j++){D[j]+=V[j]*dt;P[j]=base[j]+D[j]}
+  for(const g of fading)g.s*=Math.exp(-dt/.025);
+  fading=fading.filter(g=>g.s>.02);
+}
+function frame(t){
+  const el=Math.min(.05,Math.max(0,(t-prevT)/1000));prevT=t;
+  const n=Math.ceil(el*240);for(let q=0;q<n;q++)step(el/n);
+  if(auto&&!grabs.size&&t-lastAuto>1300){
+    const on=[];for(let i=0;i<N;i++)if(W[i]>.6)on.push(i);
+    const i=on[Math.random()*on.length|0];if(i!==undefined)poke(base[2*i],base[2*i+1]);lastAuto=t;
+  }
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.bindBuffer(gl.ARRAY_BUFFER,pb);gl.bufferData(gl.ARRAY_BUFFER,P,gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(aP);gl.vertexAttribPointer(aP,2,gl.FLOAT,false,0,0);
+  gl.drawElements(gl.TRIANGLES,count,gl.UNSIGNED_SHORT,0);
+  raf=requestAnimationFrame(frame);
+}
+// dorongan melingkar di sekitar titik (dipakai untuk ketukan)
+function poke(x,y){
+  const R=Math.max(src.width,src.height)*$('rad').value/100;
+  for(let i=0;i<N;i++){
+    const dx=base[2*i]-x,dy=base[2*i+1]-y,d=Math.hypot(dx,dy);
+    if(d<R){const a=W[i]*(1-d/R)*5;V[2*i]+=dx*a;V[2*i+1]+=dy*a}
+  }
+}
+play.onpointerdown=e=>{play.setPointerCapture(e.pointerId);const p=pos(e,play);grabs.set(e.pointerId,{x:p.x,y:p.y,dx:0,dy:0,s:1,t:e.timeStamp,moved:false})};
+play.onpointermove=e=>{
+  const g=grabs.get(e.pointerId);if(!g)return;
+  const p=pos(e,play),m=Math.max(src.width,src.height)*$('len').value/100;
+  let dx=p.x-g.x,dy=p.y-g.y;const l=Math.hypot(dx,dy);
+  if(l>m*.04)g.moved=true;
+  if(l>m){dx*=m/l;dy*=m/l}
+  g.dx=dx;g.dy=dy;
+};
+play.onpointerup=play.onpointercancel=e=>{
+  const g=grabs.get(e.pointerId);if(!g)return;
+  grabs.delete(e.pointerId);
+  if(!g.moved&&e.timeStamp-g.t<250)poke(g.x,g.y);else fading.push(g);
+  boing();
+};
+$('go').onclick=()=>{
+  const p=$('tools').querySelector('#go');
+  if(!gl){p.textContent='Perangkat tidak mendukung WebGL';return}
+  const a=mx.getImageData(0,0,mask.width,mask.height).data;
+  let any=false;for(let i=3;i<a.length;i+=16)if(a[i]){any=true;break}
+  if(!any){p.textContent='Lukis area dulu';setTimeout(()=>p.textContent='Mainkan',1500);return}
+  mode('play');grabs.clear();fading=[];build();prevT=performance.now();acc=0;raf=requestAnimationFrame(frame);
+};
+mode('home');
+$('back').onclick=()=>{mode('edit');draw()};
+$('shake').onclick=()=>{const a=Math.random()*6.3,m=Math.max(src.width,src.height)*.7;for(let i=0;i<N;i++){V[2*i]+=Math.cos(a)*m*W[i];V[2*i+1]+=Math.sin(a)*m*W[i]}};
+</script></body></html>
